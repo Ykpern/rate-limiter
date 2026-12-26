@@ -1,0 +1,60 @@
+[
+  {
+    "id": "baseline",
+    "scenario": {
+      "capacity": 2,
+      "rate": 1,
+      "requests": [
+        {
+          "client": "a",
+          "time": 0
+        },
+        {
+          "client": "a",
+          "time": 0
+        },
+        {
+          "client": "a",
+          "time": 0
+        },
+        {
+          "client": "b",
+          "time": 0
+        },
+        {
+          "client": "a",
+          "time": 1
+        }
+      ]
+    }
+  },
+  {
+    "id": "repeat",
+    "scenario": {
+      "capacity": 2,
+      "rate": 1,
+      "requests": [
+        {
+          "client": "a",
+          "time": 0
+        },
+        {
+          "client": "a",
+          "time": 0
+        },
+        {
+          "client": "a",
+          "time": 0
+        },
+        {
+          "client": "b",
+          "time": 0
+        },
+        {
+          "client": "a",
+          "time": 1
+        }
+      ]
+    }
+  }
+]
