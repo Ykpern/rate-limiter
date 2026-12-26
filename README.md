@@ -8,20 +8,26 @@ Rate limiting has several valid implementations with different burst behaviour. 
 
 The token bucket refills by elapsed time under a lock and consumes a token when possible. The scenario records allow/deny decisions per client. The sliding-window model uses an independent deque per client, evicts timestamps outside its window and reports a suggested retry delay.
 
+### Sliding-window admission
+
+Each client has its own queue of admitted timestamps. The time window controls eviction and the next eligible retry interval.
+
 ```mermaid
 flowchart TD
-    A["Capacity rate and request times"]
-    B["Apply locked token bucket"]
-    C["Replay sliding window admission"]
-    D["Acceptance and retry report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    A["Configured capacity and rate"] --> B["Derive window width"]
+    B --> C["Next client request and time"]
+    C --> D{"Clock precedes latest client timestamp?"}
+    D -->|Yes| X["Reject nonmonotonic time"]
+    D -->|No| E["Evict timestamps outside the window"]
+    E --> F{"Queue already at capacity?"}
+    F -->|Yes| G["Deny and calculate retry delay"]
+    F -->|No| H["Append timestamp and allow"]
+    G --> I["Record per-client result"]
+    H --> I
+    I --> J{"More requests?"}
+    J -->|Yes| C
+    J -->|No| K["Summarize rejected requests"]
 ```
-
-The two branches use the same input. `sliding_window.py` contributes its own findings to the report assembled by `traffic_replay.py`, so the results can be inspected side by side.
 
 ## Getting started
 
