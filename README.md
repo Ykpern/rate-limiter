@@ -1,12 +1,34 @@
 # API Rate Limiter
 
-[![Tests](https://github.com/Ykpern/rate-limiter/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/rate-limiter/actions/workflows/tests.yml)
-
 Rate limiting has several valid implementations with different burst behaviour. This project compares the admission pattern of a token bucket with a bounded sliding window.
 
-## How it works
+[![Tests](https://github.com/Ykpern/rate-limiter/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/rate-limiter/actions/workflows/tests.yml)
+
+## Start with a reproducible request
+
+**Runtime:** Python 3.12; no external Python packages required.
+
+```sh
+git clone https://github.com/Ykpern/rate-limiter.git
+cd rate-limiter
+python report_cli.py --input examples/scenario.json --output report.json
+```
+
+The report prints to stdout; `--output` also saves JSON.
+
+### Direct domain commands
+
+Print the token-bucket admission decision during an eight-request synthetic burst.
+
+```sh
+python token_bucket.py --capacity 3 --rate 1 --requests 8
+```
+
+## Compare algorithms on the same timestamps
 
 The token bucket refills by elapsed time under a lock and consumes a token when possible. The scenario records allow/deny decisions per client. The sliding-window model uses an independent deque per client, evicts timestamps outside its window and reports a suggested retry delay.
+
+A token bucket credits elapsed time, whereas a sliding window retains historical admissions until they age out. Their decisions can legitimately differ at boundaries; the fixture is not a throughput benchmark.
 
 ### Sliding-window admission
 
@@ -29,153 +51,59 @@ flowchart TD
     J -->|No| K["Summarize rejected requests"]
 ```
 
-## Getting started
+## Burst admission for independent clients
 
-**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
+Client `a` submits three requests at time zero with capacity two; client `b` submits one independently, then `a` submits again one second later. The token model admits 80%, while sliding-window rules reject two.
 
-```sh
-git clone https://github.com/Ykpern/rate-limiter.git
-cd rate-limiter
-```
+`capacity` and `rate` define the limit; each request carries a client and synthetic time.
 
-Run the complete example without starting a server:
+Fixture: [`examples/scenario.json`](examples/scenario.json). Fields — `capacity`: integer; `rate`: integer; `requests`: array (5 items; object).
 
-```sh
-python report_cli.py --input examples/scenario.json --output report.json
-```
+- Token-bucket acceptance ratio: `0.8` (`acceptance_rate`)
+- Core limited requests: `1` (`limited`)
+- Sliding-window rejections: `2` (`engineering_analysis.rejected`)
 
-For the interactive workbench, start the local service:
+## Local service and batch requests
+
+[`server.py`](server.py) and [`dashboard/`](dashboard/) provide the local editor:
 
 ```sh
 python server.py --port 8000
 ```
 
-Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
+Open <http://127.0.0.1:8000>; edit, run and export JSON.
 
-### Standalone domain tool
-
-Print the token-bucket admission decision during an eight-request synthetic burst.
-
-```sh
-python token_bucket.py --capacity 3 --rate 1 --requests 8
-```
-
-## Input and sample results
-
-`capacity` and `rate` define the limit; each request carries a client and synthetic time.
-
-| Field | Shape in the fixture |
-| --- | --- |
-| `capacity` | integer |
-| `rate` | integer |
-| `requests` | array (5 items; object) |
-
-The shipped input in `examples/scenario.json` is reproduced below.
-
-```json
-{
-  "capacity": 2,
-  "rate": 1,
-  "requests": [
-    {
-      "client": "a",
-      "time": 0
-    },
-    {
-      "client": "a",
-      "time": 0
-    },
-    {
-      "client": "a",
-      "time": 0
-    },
-    {
-      "client": "b",
-      "time": 0
-    },
-    {
-      "client": "a",
-      "time": 1
-    }
-  ]
-}
-```
-
-### What to look for in the report
-
-The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
-
-| Result field | Meaning | Sample result |
-| --- | --- | --- |
-| `acceptance_rate` | Token-bucket acceptance ratio | `0.8` |
-| `limited` | Core limited requests | `1` |
-| `engineering_analysis.rejected` | Sliding-window rejections | `2` |
-
-The `engineering_analysis` section comes from `sliding_window.py`. It uses the assumptions described in the implementation notes above.
-
-### Experiment
-
-Issue a burst from one client, then add requests from a new client and after elapsed time.
-
-## Repository map
-
-| File or directory | Responsibility |
-| --- | --- |
-| [`token_bucket.py`](token_bucket.py) | Apply locked token bucket. |
-| [`traffic_replay.py`](traffic_replay.py) | Parse the current scenario and assemble the primary and independent reports. |
-| [`sliding_window.py`](sliding_window.py) | Replay sliding window admission. |
-| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
-| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
-| `server.py` | Loopback HTTP API and static workbench assets. |
-| `client.py` | Local HTTP client with JSON responses and structured errors. |
-| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
-| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
-| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
-| `.github/workflows/tests.yml` | CI commands for the repository. |
-
-## Local API and batch execution
-
-The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
+In another terminal, run the [client](client.py) or [batch runner](batch_runner.py):
 
 ```sh
 python client.py --port 8000 --input examples/scenario.json --output report.json
+python batch_runner.py examples/batch.json --workers 2
 ```
 
-| Method | Endpoint | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/info` | Project title and request-size metadata. |
-| `GET` | `/api/scenario` | Complete sample scenario. |
-| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
-| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
+- Read: `GET /api/info`, `GET /api/scenario`
+- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`)
+- Batch: ID + scenario per entry; 16 items, 4 workers maximum. Ordered results, isolated failures, successful-input SHA-256 fingerprints.
 
-Example of an equivalent request in PowerShell (with the server running):
+Raw HTTP request in PowerShell:
 
 ```powershell
 curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
 ```
 
-Run several scenarios locally without HTTP:
+These interfaces bind to loopback for local experimentation.
 
-```sh
-python batch_runner.py examples/batch.json --workers 2
-```
-
-Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
-
-## Tests
+## Regression and integration checks
 
 Core checks: Burst exhaustion, per-client isolation, fractional refill and recovery.
 
-The scenario and `sliding_window.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
-
-A regression check from [`test_sliding_window.py`](test_sliding_window.py) pins the following sample expectations (excerpt):
+[`test_sliding_window.py`](test_sliding_window.py) checks the sample invariants, including:
 
 ```python
 self.assertEqual(report['rejected'], 2)
 self.assertEqual(report['requests'][2]['retry_after'], 2)
 ```
 
-Run the same standalone test scripts configured in GitHub Actions:
+Commands in [GitHub Actions](.github/workflows/tests.yml):
 
 ```sh
 python test_token_bucket.py
@@ -186,8 +114,18 @@ python test_client.py
 python test_batch_runner.py
 ```
 
-## Scope and trade-offs
+## Implementation entry points
+
+- [`token_bucket.py`](token_bucket.py) — Apply locked token bucket. Code: `Limiter`.
+- [`traffic_replay.py`](traffic_replay.py) — Acceptance and retry report (scenario orchestration). Code: `base_run`, `run`.
+- [`sliding_window.py`](sliding_window.py) — Replay sliding window admission. Code: `SlidingWindow`, `analyze`.
+
+## Exercise another request sequence
+
+Issue a burst from one client, then add requests from a new client and after elapsed time.
+
+## Deployment boundaries
 
 This is an in-memory demonstration, not a distributed quota provider; the two algorithms intentionally need not return identical decisions.
 
-A natural next step would be to add bounded memory, distributed coordination and metrics about rejection rates.
+Further work: Add bounded memory, distributed coordination and metrics about rejection rates.
